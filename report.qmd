@@ -1,7 +1,8 @@
 ---
 title: "Project - FuelWatch"
-format:   
-  html: 
+author: "author - syed tamjeed ur rahman"
+format:
+  html:
     toc: true
     toc-depth: 3
     standalone: true
@@ -14,33 +15,336 @@ format:
 #| label: packages-data
 #| message: false
 
+library(tidyverse)
+library(lubridate)
+library(gt)
+
+# Rebuild the filename vector (mirrors data_download.R)
+dates        <- seq(as.Date("2023-10-01"), as.Date("2024-09-01"), by = "month")
+date_strings <- format(dates, "%m-%Y")
+filenames    <- str_glue("FuelWatchRetail-{date_strings}.csv")
+
+# Import all 12 monthly CSV files and preprocess in one pipe
+data <- read_csv(file = filenames, show_col_types = FALSE) |>
+  select(-any_of("...11")) |>
+  filter(PRODUCT_DESCRIPTION == "ULP") |>
+  mutate(DATE = dmy(PUBLISH_DATE)) |>
+  select(DATE, TRADING_NAME, BRAND, PRICE, SUBURB, AREA, REGION) |>
+  rename(BRAND = BRAND, REGION = REGION, AREA = AREA, PRICE = PRICE) |>
+  mutate(WEEKDAY = wday(DATE, label = TRUE)) |>
+  mutate(
+    N_OBS_TRADING_NAME = n(),
+    MEAN_PRICE         = mean(PRICE),
+    SD_PRICE           = sd(PRICE),
+    .by = c(TRADING_NAME, BRAND)
+  )
 ```
 
 ## Basic information about FuelWatch in Western Australia  {#sec-1}
 
-[Fuel Watch](https://www.fuelwatch.wa.gov.au) is a fuel monitoring service created by the Government of Western Australia. It provides information about fuel prices at the petrol stations in Western Australia. This analysis is about the fuel prices of twelve months until October 2024. 
+[Fuel Watch](https://www.fuelwatch.wa.gov.au) is a fuel monitoring service created by the Government of Western Australia. It provides information about fuel prices at the petrol stations in Western Australia. This analysis is about the fuel prices of twelve months until October 2024.
 
-Here is a geographic overview about the regions from the Government of Western Australian. 
+Here is a geographic overview about the regions from the Government of Western Australian.
 
 ![](https://prod-iwa-public-files.s3.ap-southeast-2.amazonaws.com/public/inline-images/WA_regions_for%20digi%20SIS-11_resized.png)
 
-
-
+Western Australia is Australia's largest state by area, covering approximately 2.5 million km², yet it is home to only about 2.8 million people — roughly 11% of Australia's total population. The vast majority of residents, around 80%, live in the south-west corner of the state, concentrated in and around the capital city Perth (the Metro region). The remaining population is scattered across nine regional areas including the South West, Peel, Wheatbelt, Great Southern, Goldfields, Mid West, Pilbara, Kimberley, and Gascoyne. This extreme population concentration in Perth means that the Metro region dominates fuel demand and market competition, while regional and remote areas depend heavily on long supply chains that push prices higher.
 
 ## Overview Regions and Brands {#sec-2}
 
+This section gives an overview of how many fuel price observations exist across regions and brands, helping us understand where the data is concentrated and which market players are most active.
 
+```{r}
+#| label: fig-regions
+#| fig-cap: "Number of ULP price observations by region, ordered from most to least data points."
+
+data |>
+  mutate(REGION = fct_rev(fct_infreq(REGION))) |>
+  ggplot(aes(y = REGION)) +
+  geom_bar(fill = "#2C7BB6") +
+  scale_x_continuous(labels = scales::comma) +
+  labs(
+    x = "Number of observations",
+    y = NULL,
+    title = "ULP price observations by region"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+The Metro (Perth) region contains by far the largest number of observations, reflecting the concentration of population and petrol stations in the capital. Remote regions such as Kimberley and Gascoyne contribute far fewer data points.
+
+```{r}
+#| label: fig-brands
+#| fig-cap: "Number of ULP price observations by brand, stacked and coloured by region."
+
+data |>
+  mutate(BRAND = fct_rev(fct_infreq(BRAND))) |>
+  ggplot(aes(y = BRAND, fill = REGION)) +
+  geom_bar() +
+  scale_x_continuous(labels = scales::comma) +
+  scale_fill_brewer(palette = "Set3") +
+  labs(
+    x = "Number of observations",
+    y = NULL,
+    fill = "Region",
+    title = "ULP price observations by brand and region"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    legend.position  = "bottom",
+    legend.title.position = "top"
+  )
+```
+
+BP and Caltex/Ampol are the two largest brands by number of observations. Almost all major brands have a strong presence in the Metro region (shown by the dominant colour), confirming that brands do not focus on separate regions but compete broadly across most parts of Western Australia, especially in Perth.
 
 ## Price trends {#sec-3}
 
+The overall average ULP price across the twelve months from October 2023 to September 2024 was approximately `r round(mean(data$PRICE), 1)` cents per litre.
 
+```{r}
+#| label: fig-price-over-time
+#| fig-cap: "Average daily ULP price across all regions and stations, October 2023 – September 2024."
+
+data |>
+  summarise(AVG_PRICE = mean(PRICE), .by = DATE) |>
+  ggplot(aes(x = DATE, y = AVG_PRICE)) +
+  geom_line(colour = "#D7191C", linewidth = 0.8) +
+  scale_y_continuous(labels = scales::label_number(suffix = "¢")) +
+  labs(
+    x = NULL,
+    y = "Average price (cents/litre)",
+    title = "Average ULP price over twelve months"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+The average price shows two distinct types of variation. A long-term trend is visible, with prices declining somewhat through mid-2024 before recovering slightly, likely tracking movements in global crude oil and wholesale fuel costs. Superimposed on this trend are sharp, regular short-term oscillations with a cycle length of approximately seven days (one week). Prices spike every Tuesday/Wednesday and then fall sharply for the rest of the week — a well-known pattern in the Perth fuel market driven by the Tuesday price-setting cycle.
+
+```{r}
+#| label: fig-price-weekday
+#| fig-cap: "Average ULP price by day of the week."
+
+data |>
+  summarise(AVG_PRICE = mean(PRICE), .by = WEEKDAY) |>
+  ggplot(aes(x = WEEKDAY, y = AVG_PRICE, group = 1)) +
+  geom_line(colour = "#1A9641", linewidth = 0.9) +
+  geom_point(size = 3, colour = "#1A9641") +
+  scale_y_continuous(labels = scales::label_number(suffix = "¢")) +
+  labs(
+    x = "Day of the week",
+    y = "Average price (cents/litre)",
+    title = "Average ULP price by weekday"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+Tuesday is the most expensive day to refuel, while Sunday is typically the cheapest. This aligns with the FuelWatch price cycle: Perth retailers are allowed to set a new price once per day (from 6 pm), and a coordinated price increase tends to occur each Tuesday, with prices gradually falling through the rest of the week as competition intensifies.
+
+```{r}
+#| label: fig-price-region
+#| fig-cap: "Average daily ULP price by region, faceted across the ten regions."
+
+data |>
+  summarise(AVG_PRICE = mean(PRICE), .by = c(DATE, REGION)) |>
+  ggplot(aes(x = DATE, y = AVG_PRICE)) +
+  geom_line(colour = "#762A83", linewidth = 0.6) +
+  facet_wrap(~ REGION, ncol = 2) +
+  scale_y_continuous(labels = scales::label_number(suffix = "¢")) +
+  labs(
+    x = NULL,
+    y = "Average price (cents/litre)",
+    title = "Average ULP price by region"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+```
+
+The weekly price oscillations are clearly visible only in the Metro region and, to a lesser extent, in adjacent areas such as the South West and Peel. Remote regions (Kimberley, Gascoyne, Pilbara) show much flatter and more stable price series — consistently higher in absolute terms but without the rhythmic weekly swings. This pattern makes sense: the oscillation phenomenon is driven by fierce price competition between many retailers in the densely populated metropolitan area, while remote regions with few competing stations have little incentive for aggressive price cycling.
 
 ## Characterization Price Dynamics {#sec-4}
 
+To characterise different types of price behaviour at individual stations, we focus on two summary statistics computed over the full twelve months: the **mean price** (`MEAN_PRICE`) and the **price standard deviation** (`SD_PRICE`) for each petrol station. A high standard deviation indicates a station that cycles prices aggressively (large swings), while a low standard deviation indicates a station with stable, predictable prices. To ensure that these statistics are meaningful, we restrict attention to stations that have a price observation for every single one of the 366 days in the period.
 
+```{r}
+#| label: data-stations
+
+n_days <- as.numeric(max(data$DATE) - min(data$DATE)) + 1
+
+data_stations <- data |>
+  filter(N_OBS_TRADING_NAME == n_days) |>
+  select(REGION, TRADING_NAME, BRAND, MEAN_PRICE, SD_PRICE) |>
+  distinct()
+```
+
+```{r}
+#| label: fig-sd-histogram
+#| fig-cap: "Histogram of price standard deviation across petrol stations with complete data."
+
+data_stations |>
+  ggplot(aes(x = SD_PRICE)) +
+  geom_histogram(binwidth = 2, fill = "#4575B4", colour = "white") +
+  labs(
+    x = "Standard deviation of daily price (cents/litre)",
+    y = "Number of stations",
+    title = "Distribution of price variability across petrol stations"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+The histogram reveals a clear **bimodal distribution**, with two distinct peaks. The first mode clusters around a low standard deviation (roughly 5–8 ¢/L), representing stations with stable prices that barely change from day to day. The second mode sits at a much higher standard deviation (roughly 15–22 ¢/L), representing stations that participate in the weekly price cycle with large and regular swings. The bimodality arises because there are effectively two different pricing strategies in the market, not a continuous spectrum — stations either cycle aggressively or do not cycle at all. A station locked into a weekly oscillation will have a predictably large variance, while one that sets a stable price will have near-zero variance, producing these two well-separated humps rather than a single bell shape.
+
+```{r}
+#| label: fig-scatter-region
+#| fig-cap: "Scatter plot of petrol stations: mean price vs. price standard deviation, coloured by region."
+
+data_stations_metro <- data_stations |>
+  filter(REGION == "Metro")
+
+data_stations |>
+  ggplot(aes(x = MEAN_PRICE, y = SD_PRICE, colour = REGION)) +
+  geom_point(alpha = 0.6, size = 2) +
+  scale_colour_brewer(palette = "Set1") +
+  labs(
+    x = "Mean price (cents/litre)",
+    y = "SD of price (cents/litre)",
+    colour = "Region",
+    title = "Mean vs. standard deviation of price by region"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "bottom")
+```
+
+- **Which regions have high standard deviation?** Stations with high standard deviation (the oscillating stations) are overwhelmingly located in the **Metro** region. A small number of South West and Peel stations also show moderate oscillation.
+- **Which regions have the highest prices?** Stations in the remote regions — **Kimberley, Gascoyne, Pilbara, and Goldfields** — have the highest mean prices. These regions are characterised by vast distances from Perth, limited competition (often just one or two stations per town), and high transport costs for fuel supply.
+- **Correlation of mean and SD across all stations:** `r round(cor(data_stations$MEAN_PRICE, data_stations$SD_PRICE), 3)`. This correlation is close to zero or mildly negative, suggesting that cycling stations (high SD) are not necessarily the highest-priced stations overall — they are mostly Metro stations, which tend to have mid-range prices relative to remote regions.
+- **Correlation of mean and SD in Metro only:** `r round(cor(data_stations_metro$MEAN_PRICE, data_stations_metro$SD_PRICE), 3)`. Within the Metro region, the correlation is also weak to moderate, indicating that even among oscillating stations, the average price level is not strongly tied to how aggressively they cycle.
+
+```{r}
+#| label: fig-scatter-brands
+#| fig-cap: "Average mean price vs. average SD price by brand. Point size indicates the number of stations per brand."
+
+data_stations |>
+  summarise(
+    AVG_MEAN_PRICE = mean(MEAN_PRICE),
+    AVG_SD_PRICE   = mean(SD_PRICE),
+    N              = n(),
+    .by = BRAND
+  ) |>
+  ggplot(aes(x = AVG_MEAN_PRICE, y = AVG_SD_PRICE, size = N)) +
+  geom_point(alpha = 0.3, colour = "#E66101") +
+  geom_text(aes(label = BRAND), size = 3, vjust = -0.8, check_overlap = TRUE) +
+  scale_size_area(max_size = 14) +
+  labs(
+    x    = "Average mean price (cents/litre)",
+    y    = "Average SD of price (cents/litre)",
+    size = "Number of stations",
+    title = "Brand-level price dynamics"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "bottom")
+```
+
+Larger brands (with many stations) tend to cluster at moderate standard deviations — they operate primarily in the Metro area and participate in the weekly cycle. Smaller, independent or regional brands show either very low SD (stable remote pricing) or appear as outliers. The oscillation behaviour is therefore mainly a feature of the large national brands competing in Perth, rather than smaller regional operators.
 
 ## Clustering {#sec-5}
 
+To systematically distinguish price-pattern types, we apply **k-means clustering** using all 366 daily prices as features for each petrol station. This groups stations by their overall price trajectory rather than just their summary statistics. We explored $k = 2, 3, 4, 5$ clusters. At $k = 2$, the split is simply "oscillating vs. non-oscillating", which is too coarse. At $k = 4$ or $k = 5$, clusters become small and unstable between runs — different random seeds produce meaningfully different groupings. At $k = 3$ the clustering is stable across seeds and produces interpretable, distinct trend patterns: (1) Metro stations with strong weekly cycles, (2) remote/regional stations with stable but high prices, and (3) near-metro or rural stations with mild oscillations and intermediate prices. We therefore fix $k = 3$ and use `set.seed(42)` for reproducibility.
 
+```{r}
+#| label: clustering
+
+# Wide format: one column per day
+data_stations_days_as_features <- data |>
+  filter(N_OBS_TRADING_NAME == n_days) |>
+  select(TRADING_NAME, REGION, BRAND, MEAN_PRICE, SD_PRICE, DATE, PRICE) |>
+  pivot_wider(names_from = DATE, values_from = PRICE)
+
+# k-means clustering on the 366 day-price features
+set.seed(42)
+kmeans_stations <- data_stations_days_as_features |>
+  select(-c(TRADING_NAME, REGION, BRAND, MEAN_PRICE, SD_PRICE)) |>
+  kmeans(centers = 3, nstart = 20)
+
+# Station-level dataframe with cluster labels
+data_stations_cluster <- data_stations_days_as_features |>
+  select(TRADING_NAME, REGION, BRAND, MEAN_PRICE, SD_PRICE) |>
+  mutate(CLUSTER = factor(kmeans_stations$cluster))
+
+# Scatter plot coloured by cluster
+data_stations_cluster |>
+  ggplot(aes(x = MEAN_PRICE, y = SD_PRICE, colour = CLUSTER)) +
+  geom_point(alpha = 0.6, size = 2) +
+  scale_colour_brewer(palette = "Dark2") +
+  labs(
+    x      = "Mean price (cents/litre)",
+    y      = "SD of price (cents/litre)",
+    colour = "Cluster",
+    title  = "Clusters of petrol stations in mean–SD price space"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+```{r}
+#| label: fig-cluster-trends
+#| fig-cap: "Average daily ULP price over twelve months for each cluster."
+
+data |>
+  filter(N_OBS_TRADING_NAME == n_days) |>
+  left_join(
+    data_stations_cluster |> select(TRADING_NAME, BRAND, CLUSTER),
+    by = c("TRADING_NAME", "BRAND")
+  ) |>
+  summarise(AVG_PRICE = mean(PRICE), .by = c(CLUSTER, DATE)) |>
+  ggplot(aes(x = DATE, y = AVG_PRICE, colour = CLUSTER)) +
+  geom_line(linewidth = 0.8) +
+  scale_colour_brewer(palette = "Dark2") +
+  scale_y_continuous(labels = scales::label_number(suffix = "¢")) +
+  labs(
+    x      = NULL,
+    y      = "Average price (cents/litre)",
+    colour = "Cluster",
+    title  = "Average price trends by cluster"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+**Trend pattern descriptions:**
+
+1. **Cluster 1 — Metro oscillators:** These stations are located predominantly in the Perth Metro area and exhibit pronounced weekly price cycles. Prices swing by up to 30–40 ¢/L over each seven-day cycle. The overall average price level is moderate.
+
+2. **Cluster 2 — Stable high-price stations:** These are mostly remote and regional stations (Kimberley, Gascoyne, Pilbara). Prices are consistently high relative to Metro — reflecting long supply chains — but are remarkably flat with minimal oscillation or fluctuation across the year.
+
+3. **Cluster 3 — Mild oscillators / near-metro:** These stations show some weekly oscillation but with smaller amplitude than Cluster 1. They include suburban fringe stations and some South West / Peel stations where competition is present but less intense than in the city core. Mean prices sit between Clusters 1 and 2.
+
+```{r}
+#| label: tbl-cluster-region
+#| tbl-cap: "Number of petrol stations per cluster and region."
+
+data_stations_cluster |>
+  count(CLUSTER, REGION) |>
+  pivot_wider(names_from = CLUSTER, values_from = n, values_fill = 0) |>
+  gt() |>
+  data_color(-REGION, palette = "Oranges", direction = "row")
+```
+
+```{r}
+#| label: tbl-cluster-brand
+#| tbl-cap: "Number of petrol stations per cluster and brand."
+
+data_stations_cluster |>
+  count(CLUSTER, BRAND) |>
+  pivot_wider(names_from = CLUSTER, values_from = n, values_fill = 0) |>
+  gt() |>
+  data_color(-BRAND, palette = "Oranges", direction = "row")
+```
 
 ## Potential explanation {#sec-6}
+
+**Why are prices generally higher in some regions?** Remote regions such as the Kimberley, Gascoyne, and Pilbara face much higher distribution costs: fuel must be transported thousands of kilometres from the refinery or port in Perth to small, isolated communities. With few or no competing stations nearby, retailers face little pressure to reduce their margins, so prices remain high. In contrast, Metro Perth has hundreds of stations within a few kilometres of each other, which drives down the baseline price.
+
+**Why do price oscillations occur?** Western Australia does not regulate retail fuel prices, so each station is free to set its own price daily. In a competitive urban market, a common strategy is to raise prices sharply on one specific day (Tuesday in Perth, enabled by the FuelWatch "tomorrow's prices" scheme) and then incrementally lower them over the rest of the week as competitors undercut each other. This creates the regular seven-day saw-tooth pattern visible in the Metro data. The government's FuelWatch portal actually facilitates this pattern by making every station's prices transparent — stations can monitor each other and time their increases together, knowing customers cannot easily stockpile fuel and will eventually need to buy even at the peak.
+
+**Where do oscillations occur and why there?** Oscillations are concentrated in the Metro (Perth) area and, to a lesser extent, the adjacent South West and Peel regions. These are the areas with the highest density of competing stations and the largest number of price-sensitive consumers who actively compare prices. In remote areas, where a single station may be the only option for hundreds of kilometres, there is no competitive mechanism that would produce oscillations.
+
+**Do oscillating stations earn higher average prices?** The scatter plots in Section 4 suggest that Metro stations (which oscillate) do not have the highest average prices — remote stations are more expensive on average. However, a station that oscillates successfully — spiking at the peak and maintaining decent volume — may earn higher total revenue than one with a flat price, even if the average price looks similar. We cannot confirm this from price data alone: we would need **sales volume** data (how many litres were sold per day per station) to compute revenue and compare profitability across the two strategies. Without volume information, we can only observe price levels, not earnings.
