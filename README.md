@@ -1,34 +1,28 @@
-# Data Science Homework Project
+# FuelWatch: Petrol Price Dynamics in Western Australia
 
+An R / Quarto analysis of one year (October 2023 to September 2024) of daily unleaded
+petrol prices from the FuelWatch service in Western Australia. The analysis is in
+[report.qmd](report.qmd); [data_download.R](data_download.R) downloads the data.
 
-- [Information](#information)
-- [License and Academic Integrity
-  Notice](#license-and-academic-integrity-notice)
+**Based on** a Data Science Homework Project by Jan Lorenz for the course *Data Science
+Concepts and Tools* at Constructor University. The task is described in
+[INSTRUCTIONS](INSTRUCTIONS.md).
 
-This repository is a Data Science Homework Project made by Jan Lorenz.
-It is used for teaching Data Science Concepts and Tools courses. These
-are the **[INSTRUCTIONS](INSTRUCTIONS.md)**.
+## Original Work Declaration
 
-## Information
+I, Syed Tamjeed Ur Rahman, worked through this project using the
+[INSTRUCTIONS](INSTRUCTIONS.md) in my own way. My work includes:
 
-🧑‍🎓 **For students in a Data Science Concept and Tools course**
+- Importing and combining 12 monthly data files into one tidy dataset
+- Price trends over time, by weekday and by region
+- Characterising each station by its mean price and price variability
+- **k-means clustering** of stations on 366 daily prices, and comparing the clusters by
+  region and brand
+- An explanation of the findings: remote regions pay more because of distribution costs
+  and little competition, while Perth's dense market produces a weekly saw-tooth price
+  cycle
 
-**Check the course website** for
-
-- guides what is advisable to do at what stage
-- the requirements about Homework Projects to pass the course and
-  receive a bonus
-
-No, need to study the license below in detail now, **go ahead to the
-[INSTRUCTIONS](INSTRUCTIONS.md)!**  
-Consult the license below if you want to use this project as a public
-repository in your data science portfolio to show to the outside world.
-
-🧑 **For anyone else**
-
-You can use this project for learning by making one for yourself from
-this template. You can also make your repository public as long as the
-**license below is respected**.
+**Tools:** R, tidyverse, Quarto, k-means clustering
 
 ## License and Academic Integrity Notice
 
